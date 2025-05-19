@@ -4,6 +4,7 @@ members = [
     "app",
     "migration-tool",
     "set-password",
+    "lldap-opaque",
     "crates/*",
 ]
 default-members = ["server"]
