@@ -19,7 +19,7 @@ pub fn banner(props: &Props) -> Html {
       <header class="p-2 mb-3 border-bottom">
         <div class="container">
           <div class="d-flex flex-wrap align-items-center justify-content-center justify-content-lg-start">
-            <a href={yew_router::utils::base_url().unwrap_or("/".to_string())} class="d-flex align-items-center mt-2 mb-lg-0 me-md-5 text-decoration-none">
+            <a href={yew_router::utils::base_url().unwrap_or("/lldap".to_string())} class="d-flex align-items-center mt-2 mb-lg-0 me-md-5 text-decoration-none">
               <h2>{"LLDAP"}</h2>
             </a>
 

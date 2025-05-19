@@ -254,7 +254,7 @@ where
             Cookie::build("token", token.as_str())
                 .max_age(5.minutes())
                 // Cookie is only valid to reset the password.
-                .path(format!("{}auth", path))
+                .path(format!("{}lldap", path))
                 .http_only(true)
                 .same_site(SameSite::Strict)
                 .finish(),
@@ -302,7 +302,7 @@ where
         .cookie(
             Cookie::build("token", "")
                 .max_age(0.days())
-                .path(&path)
+                .path(format!("{}lldap", path))
                 .http_only(true)
                 .same_site(SameSite::Strict)
                 .finish(),
@@ -310,7 +310,7 @@ where
         .cookie(
             Cookie::build("refresh_token", "")
                 .max_age(0.days())
-                .path(format!("{}auth", path))
+                .path(format!("{}lldap", path))
                 .http_only(true)
                 .same_site(SameSite::Strict)
                 .finish(),
@@ -373,7 +373,7 @@ where
         .cookie(
             Cookie::build("token", token.as_str())
                 .max_age(1.days())
-                .path(&path)
+                .path(format!("{}lldap", path))
                 .http_only(true)
                 .same_site(SameSite::Strict)
                 .finish(),
@@ -381,7 +381,7 @@ where
         .cookie(
             Cookie::build("refresh_token", refresh_token_plus_name.clone())
                 .max_age(max_age.num_days().days())
-                .path(format!("{}auth", path))
+                .path(format!("{}lldap", path))
                 .http_only(true)
                 .same_site(SameSite::Strict)
                 .finish(),

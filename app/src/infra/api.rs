@@ -35,6 +35,7 @@ async fn call_server<Body: Serialize>(
 ) -> Result<String> {
     let request_builder = RequestBuilder::new(url)
         .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
         .credentials(RequestCredentials::SameOrigin);
     let request = if let RequestType::Post(b) = body {
         request_builder
@@ -109,7 +110,7 @@ impl HostService {
         };
         let request_body = QueryType::build_query(variables);
         call_server_json_with_error_message::<graphql_client::Response<_>, _>(
-            &(base_url() + "/api/graphql"),
+            &(base_url() + "/lldap/api/graphql"),
             RequestType::Post(request_body),
             error_message,
         )
@@ -121,7 +122,7 @@ impl HostService {
         request: login::ClientLoginStartRequest,
     ) -> Result<Box<login::ServerLoginStartResponse>> {
         call_server_json_with_error_message(
-            &(base_url() + "/auth/opaque/login/start"),
+            &(base_url() + "/lldap/auth/opaque/login/start"),
             RequestType::Post(request),
             "Could not start authentication: ",
         )
@@ -130,7 +131,7 @@ impl HostService {
 
     pub async fn login_finish(request: login::ClientLoginFinishRequest) -> Result<(String, bool)> {
         call_server_json_with_error_message::<login::ServerLoginResponse, _>(
-            &(base_url() + "/auth/opaque/login/finish"),
+            &(base_url() + "/lldap/auth/opaque/login/finish"),
             RequestType::Post(request),
             "Could not finish authentication",
         )
@@ -140,7 +141,7 @@ impl HostService {
 
     pub async fn get_settings() -> Result<Options> {
         call_server_json_with_error_message::<Options, _>(
-            &(base_url() + "/settings"),
+            &(base_url() + "/lldap/settings"),
             GET_REQUEST,
             "Could not fetch settings: ",
         )
@@ -151,7 +152,7 @@ impl HostService {
         request: registration::ClientRegistrationStartRequest,
     ) -> Result<Box<registration::ServerRegistrationStartResponse>> {
         call_server_json_with_error_message(
-            &(base_url() + "/auth/opaque/register/start"),
+            &(base_url() + "/lldap/auth/opaque/register/start"),
             RequestType::Post(request),
             "Could not start registration: ",
         )
@@ -162,7 +163,7 @@ impl HostService {
         request: registration::ClientRegistrationFinishRequest,
     ) -> Result<()> {
         call_server_empty_response_with_error_message(
-            &(base_url() + "/auth/opaque/register/finish"),
+            &(base_url() + "/lldap/auth/opaque/register/finish"),
             RequestType::Post(request),
             "Could not finish registration",
         )
@@ -171,7 +172,7 @@ impl HostService {
 
     pub async fn refresh() -> Result<(String, bool)> {
         call_server_json_with_error_message::<login::ServerLoginResponse, _>(
-            &(base_url() + "/auth/refresh"),
+            &(base_url() + "/lldap/auth/refresh"),
             GET_REQUEST,
             "Could not start authentication: ",
         )
@@ -182,7 +183,7 @@ impl HostService {
     // The `_request` parameter is to make it the same shape as the other functions.
     pub async fn logout() -> Result<()> {
         call_server_empty_response_with_error_message(
-            &(base_url() + "/auth/logout"),
+            &(base_url() + "/lldap/auth/logout"),
             GET_REQUEST,
             "Could not logout",
         )
@@ -192,7 +193,7 @@ impl HostService {
     pub async fn reset_password_step1(username: String) -> Result<()> {
         call_server_empty_response_with_error_message(
             &format!(
-                "{}/auth/reset/step1/{}",
+                "{}/lldap/auth/reset/step1/{}",
                 base_url(),
                 url_escape::encode_query(&username)
             ),
@@ -206,7 +207,7 @@ impl HostService {
         token: String,
     ) -> Result<lldap_auth::password_reset::ServerPasswordResetResponse> {
         call_server_json_with_error_message(
-            &format!("{}/auth/reset/step2/{}", base_url(), token),
+            &format!("{}/lldap/auth/reset/step2/{}", base_url(), token),
             GET_REQUEST,
             "Could not validate token",
         )

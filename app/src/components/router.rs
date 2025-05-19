@@ -2,35 +2,35 @@ use yew_router::Routable;
 
 #[derive(Routable, Debug, Clone, PartialEq)]
 pub enum AppRoute {
-    #[at("/login")]
+    #[at("/lldap/login")]
     Login,
-    #[at("/reset-password/step1")]
+    #[at("/lldap/reset-password/step1")]
     StartResetPassword,
-    #[at("/reset-password/step2/:token")]
+    #[at("/lldap/reset-password/step2/:token")]
     FinishResetPassword { token: String },
-    #[at("/users/create")]
+    #[at("/lldap/users/create")]
     CreateUser,
-    #[at("/users")]
+    #[at("/lldap/users")]
     ListUsers,
-    #[at("/user/:user_id/password")]
+    #[at("/lldap/user/:user_id/password")]
     ChangePassword { user_id: String },
-    #[at("/user/:user_id")]
+    #[at("/lldap/user/:user_id")]
     UserDetails { user_id: String },
-    #[at("/groups/create")]
+    #[at("/lldap/groups/create")]
     CreateGroup,
-    #[at("/groups")]
+    #[at("/lldap/groups")]
     ListGroups,
-    #[at("/group/:group_id")]
+    #[at("/lldap/group/:group_id")]
     GroupDetails { group_id: i64 },
-    #[at("/user-attributes")]
+    #[at("/lldap/user-attributes")]
     ListUserSchema,
-    #[at("/user-attributes/create")]
+    #[at("/lldap/user-attributes/create")]
     CreateUserAttribute,
-    #[at("/group-attributes")]
+    #[at("/lldap/group-attributes")]
     ListGroupSchema,
-    #[at("/group-attributes/create")]
+    #[at("/lldap/group-attributes/create")]
     CreateGroupAttribute,
-    #[at("/")]
+    #[at("/lldap/")]
     Index,
 }
 

@@ -80,7 +80,7 @@ async fn main_js_handler<Backend>(
     let mut file = std::fs::read_to_string(data.assets_path.join("static/main.js"))?;
 
     if data.server_url.path() != "/" {
-        file = file.replace("/pkg/", format!("{}/pkg/", data.server_url.path()).as_str());
+        file = file.replace("/lldap/pkg/", format!("{}/pkg/", data.server_url.path()).as_str());
     }
 
     Ok(file
@@ -133,35 +133,35 @@ fn http_config<Backend>(
         mail_options,
     }))
     .route(
-        "/health",
+        "/lldap/health",
         web::get().to(async || HttpResponse::Ok().finish()),
     )
-    .route("/settings", web::get().to(get_settings::<Backend>))
+    .route("/lldap/settings", web::get().to(get_settings::<Backend>))
     .service(
-        web::scope("/auth")
+        web::scope("/lldap/auth")
             .configure(|cfg| auth_service::configure_server::<Backend>(cfg, enable_password_reset)),
     )
     // API endpoint.
     .service(
-        web::scope("/api")
+        web::scope("/lldap/api")
             .wrap(auth_service::CookieToHeaderTranslatorFactory)
             .configure(crate::graphql_server::configure_endpoint::<Backend>),
     )
     .service(
-        web::resource("/pkg/lldap_app_bg.wasm.gz")
+        web::resource("/lldap/pkg/lldap_app_bg.wasm.gz")
             .route(web::route().to(wasm_handler_compressed::<Backend>)),
     )
     .service(
-        web::resource("/pkg/lldap_app_bg.wasm").route(web::route().to(wasm_handler::<Backend>)),
+        web::resource("/lldap/pkg/lldap_app_bg.wasm").route(web::route().to(wasm_handler::<Backend>)),
     )
-    .service(web::resource("/static/main.js").route(web::route().to(main_js_handler::<Backend>)))
+    .service(web::resource("/lldap/static/main.js").route(web::route().to(main_js_handler::<Backend>)))
     // Serve the /pkg path with the compiled WASM app.
-    .service(Files::new("/pkg", assets_path.join("pkg")))
+    .service(Files::new("/lldap/pkg", assets_path.join("pkg")))
     // Serve static files
-    .service(Files::new("/static", assets_path.join("static")))
+    .service(Files::new("/lldap/static", assets_path.join("static")))
     // Serve static fonts
     .service(Files::new(
-        "/static/fonts",
+        "/lldap/static/fonts",
         assets_path.join("static/fonts"),
     ))
     // Default to serve index.html for unknown routes, to support routing.
