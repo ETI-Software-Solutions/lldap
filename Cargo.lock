@@ -2506,7 +2506,7 @@ checksum = "78b3ae25bc7c8c38cec158d1f2757ee79e9b3740fbc7ccf0e59e4b08d793fa89"
 
 [[package]]
 name = "lldap"
-version = "0.6.2-alpha"
+version = "0.6.2"
 dependencies = [
  "actix",
  "actix-files",
@@ -2532,7 +2532,7 @@ dependencies = [
  "futures-util",
  "graphql_client 0.11.0",
  "hmac 0.12.1",
- "http 1.1.0",
+ "http 0.2.12",
  "juniper",
  "jwt 0.16.0",
  "ldap3",
@@ -2599,11 +2599,12 @@ dependencies = [
 
 [[package]]
 name = "lldap_app"
-version = "0.6.2-alpha"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "base64 0.13.1",
  "chrono",
+ "derive_more 1.0.0",
  "gloo-console",
  "gloo-file",
  "gloo-net",
@@ -2618,6 +2619,7 @@ dependencies = [
  "rand 0.8.5",
  "serde",
  "serde_json",
+ "strum 0.25.0",
  "url-escape",
  "validator",
  "validator_derive",
@@ -2659,6 +2661,7 @@ dependencies = [
  "chrono",
  "derive_more 1.0.0",
  "image",
+ "itertools",
  "juniper",
  "lldap_auth",
  "pretty_assertions",
@@ -2745,6 +2748,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "derive_more 1.0.0",
+ "itertools",
  "ldap3_proto",
  "lldap_access_control",
  "lldap_auth",
@@ -3714,6 +3719,7 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "rustls 0.21.12",
+ "rustls-native-certs",
  "rustls-pemfile 1.0.4",
  "serde",
  "serde_json",

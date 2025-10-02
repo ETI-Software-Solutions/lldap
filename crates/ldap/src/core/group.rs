@@ -18,6 +18,24 @@ use lldap_domain::{
 use lldap_domain_handlers::handler::{GroupListerBackendHandler, GroupRequestFilter};
 use tracing::{debug, instrument, warn};
 
+pub const REQUIRED_GROUP_ATTRIBUTES: &[&str] = &["display_name"];
+
+const DEFAULT_GROUP_OBJECT_CLASSES: &[&str] = &["groupOfUniqueNames", "groupOfNames"];
+
+fn get_default_group_object_classes_as_bytes() -> Vec<Vec<u8>> {
+    DEFAULT_GROUP_OBJECT_CLASSES
+        .iter()
+        .map(|c| c.as_bytes().to_vec())
+        .collect()
+}
+
+pub fn get_default_group_object_classes() -> Vec<LdapObjectClass> {
+    DEFAULT_GROUP_OBJECT_CLASSES
+        .iter()
+        .map(|&c| LdapObjectClass::from(c))
+        .collect()
+}
+
 pub fn get_group_attribute(
     group: &Group,
     base_dn_str: &str,
@@ -28,7 +46,8 @@ pub fn get_group_attribute(
 ) -> Option<Vec<Vec<u8>>> {
     let attribute_values = match map_group_field(attribute, schema) {
         GroupFieldType::ObjectClass => {
-            let mut classes = vec![b"groupOfUniqueNames".to_vec()];
+            let mut classes: Vec<Vec<u8>> = get_default_group_object_classes_as_bytes();
+
             classes.extend(
                 schema
                     .get_schema()
@@ -57,7 +76,7 @@ pub fn get_group_attribute(
             .users
             .iter()
             .filter(|u| user_filter.as_ref().map(|f| *u == f).unwrap_or(true))
-            .map(|u| format!("uid={},ou=people,{}", u, base_dn_str).into_bytes())
+            .map(|u| format!("uid={u},ou=people,{base_dn_str}").into_bytes())
             .collect(),
         GroupFieldType::Uuid => vec![group.uuid.to_string().into_bytes()],
         GroupFieldType::Attribute(attr, _, _) => get_custom_attribute(&group.attributes, &attr)?,
@@ -67,8 +86,7 @@ pub fn get_group_attribute(
             "+" => return None,
             "*" => {
                 panic!(
-                    "Matched {}, * should have been expanded into attribute list and * removed",
-                    attribute
+                    "Matched {attribute}, * should have been expanded into attribute list and * removed"
                 )
             }
             _ => {
@@ -192,7 +210,7 @@ fn convert_group_filter(
                     .map(GroupRequestFilter::Uuid)
                     .map_err(|e| LdapError {
                         code: LdapResultCode::Other,
-                        message: format!("Invalid UUID: {:#}", e),
+                        message: format!("Invalid UUID: {e:#}"),
                     }),
                 GroupFieldType::Member => Ok(get_user_id_from_distinguished_name_or_plain_name(
                     &value_lc,
@@ -205,7 +223,9 @@ fn convert_group_filter(
                     GroupRequestFilter::from(false)
                 })),
                 GroupFieldType::ObjectClass => Ok(GroupRequestFilter::from(
-                    matches!(value_lc.as_str(), "groupofuniquenames" | "groupofnames")
+                    get_default_group_object_classes()
+                        .iter()
+                        .any(|class| class.as_str().eq_ignore_ascii_case(value_lc.as_str()))
                         || schema
                             .get_schema()
                             .extra_group_object_classes
@@ -269,15 +289,14 @@ fn convert_group_filter(
                 _ => Err(LdapError {
                     code: LdapResultCode::UnwillingToPerform,
                     message: format!(
-                        "Unsupported group attribute for substring filter: \"{}\"",
-                        field
+                        "Unsupported group attribute for substring filter: \"{field}\""
                     ),
                 }),
             }
         }
         _ => Err(LdapError {
             code: LdapResultCode::UnwillingToPerform,
-            message: format!("Unsupported group filter: {:?}", filter),
+            message: format!("Unsupported group filter: {filter:?}"),
         }),
     }
 }
@@ -297,7 +316,7 @@ pub async fn get_groups_list<Backend: GroupListerBackendHandler>(
         .await
         .map_err(|e| LdapError {
             code: LdapResultCode::Other,
-            message: format!(r#"Error while listing groups "{}": {:#}"#, base, e),
+            message: format!(r#"Error while listing groups "{base}": {e:#}"#),
         })
 }
 
