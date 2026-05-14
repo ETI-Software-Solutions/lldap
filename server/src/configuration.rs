@@ -1,13 +1,13 @@
 use crate::{
     cli::{
-        GeneralConfigOpts, LdapsOpts, RunOpts, SmtpEncryption, SmtpOpts, TestEmailOpts,
-        TrueFalseAlways,
+        GeneralConfigOpts, HealthcheckOpts, LdapsOpts, RunOpts, SmtpEncryption, SmtpOpts,
+        TestEmailOpts, TrueFalseAlways,
     },
     database_string::DatabaseUrl,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use figment::{
-    Figment,
+    Figment, Provider,
     providers::{Env, Format, Serialized, Toml},
 };
 use figment_file_provider_adapter::FileAdapter;
@@ -83,6 +83,21 @@ impl std::default::Default for LdapsOptions {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, derive_builder::Builder)]
+#[builder(pattern = "owned")]
+pub struct HealthcheckOptions {
+    #[builder(default = r#"String::from("localhost")"#)]
+    pub http_host: String,
+    #[builder(default = r#"String::from("localhost")"#)]
+    pub ldap_host: String,
+}
+
+impl std::default::Default for HealthcheckOptions {
+    fn default() -> Self {
+        HealthcheckOptionsBuilder::default().build().unwrap()
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize, derive_more::Debug)]
 #[debug(r#""{_0}""#)]
 pub struct HttpUrl(pub Url);
@@ -138,6 +153,8 @@ pub struct Configuration {
     #[serde(skip)]
     #[builder(field(private), default = "None")]
     server_setup: Option<ServerSetupConfig>,
+    #[builder(default)]
+    pub healthcheck_options: HealthcheckOptions,
 }
 
 impl std::default::Default for Configuration {
@@ -416,37 +433,36 @@ impl ConfigOverrider for RunOpts {
     fn override_config(&self, config: &mut Configuration) {
         self.general_config.override_config(config);
 
-        if let Some(path) = self.server_key_file.as_ref() {
-            config.key_file = path.to_string();
-        }
+        self.server_key_file
+            .as_ref()
+            .inspect(|path| config.key_file = path.to_string());
 
-        if let Some(seed) = self.server_key_seed.as_ref() {
-            config.key_seed = Some(SecUtf8::from(seed));
-        }
+        self.server_key_seed
+            .as_ref()
+            .inspect(|seed| config.key_seed = Some(SecUtf8::from(seed.as_str())));
 
-        if let Some(port) = self.ldap_port {
-            config.ldap_port = port;
-        }
+        self.ldap_port.inspect(|&port| config.ldap_port = port);
 
-        if let Some(port) = self.http_port {
-            config.http_port = port;
-        }
+        self.http_port.inspect(|&port| config.http_port = port);
 
-        if let Some(url) = self.http_url.as_ref() {
-            config.http_url = HttpUrl(url.clone());
-        }
+        self.http_url
+            .as_ref()
+            .inspect(|&url| config.http_url = HttpUrl(url.clone()));
 
-        if let Some(database_url) = self.database_url.as_ref() {
-            config.database_url = database_url.clone();
-        }
+        self.database_url
+            .as_ref()
+            .inspect(|&database_url| config.database_url = database_url.clone());
 
-        if let Some(force_ldap_user_pass_reset) = self.force_ldap_user_pass_reset {
-            config.force_ldap_user_pass_reset = force_ldap_user_pass_reset;
-        }
+        self.force_ldap_user_pass_reset
+            .inspect(|&force_ldap_user_pass_reset| {
+                config.force_ldap_user_pass_reset = force_ldap_user_pass_reset;
+            });
 
-        if let Some(force_update_private_key) = self.force_update_private_key {
-            config.force_update_private_key = force_update_private_key;
-        }
+        self.force_update_private_key
+            .inspect(|&force_update_private_key| {
+                config.force_update_private_key = force_update_private_key;
+            });
+
         self.smtp_opts.override_config(config);
         self.ldaps_opts.override_config(config);
     }
@@ -461,18 +477,19 @@ impl ConfigOverrider for TestEmailOpts {
 
 impl ConfigOverrider for LdapsOpts {
     fn override_config(&self, config: &mut Configuration) {
-        if let Some(enabled) = self.ldaps_enabled {
-            config.ldaps_options.enabled = enabled;
-        }
-        if let Some(port) = self.ldaps_port {
-            config.ldaps_options.port = port;
-        }
-        if let Some(path) = self.ldaps_cert_file.as_ref() {
-            config.ldaps_options.cert_file.clone_from(path);
-        }
-        if let Some(path) = self.ldaps_key_file.as_ref() {
-            config.ldaps_options.key_file.clone_from(path);
-        }
+        self.ldaps_enabled
+            .inspect(|&enabled| config.ldaps_options.enabled = enabled);
+
+        self.ldaps_port
+            .inspect(|&port| config.ldaps_options.port = port);
+
+        self.ldaps_cert_file
+            .as_ref()
+            .inspect(|path| config.ldaps_options.cert_file.clone_from(path));
+
+        self.ldaps_key_file
+            .as_ref()
+            .inspect(|path| config.ldaps_options.key_file.clone_from(path));
     }
 }
 
@@ -486,33 +503,52 @@ impl ConfigOverrider for GeneralConfigOpts {
 
 impl ConfigOverrider for SmtpOpts {
     fn override_config(&self, config: &mut Configuration) {
-        if let Some(from) = &self.smtp_from {
-            config.smtp_options.from = Some(Mailbox(from.clone()));
-        }
-        if let Some(reply_to) = &self.smtp_reply_to {
-            config.smtp_options.reply_to = Some(Mailbox(reply_to.clone()));
-        }
-        if let Some(server) = &self.smtp_server {
-            config.smtp_options.server.clone_from(server);
-        }
-        if let Some(port) = self.smtp_port {
-            config.smtp_options.port = port;
-        }
-        if let Some(user) = &self.smtp_user {
-            config.smtp_options.user.clone_from(user);
-        }
-        if let Some(password) = &self.smtp_password {
-            config.smtp_options.password = SecUtf8::from(password.clone());
-        }
-        if let Some(smtp_encryption) = &self.smtp_encryption {
+        self.smtp_from
+            .as_ref()
+            .inspect(|&from| config.smtp_options.from = Some(Mailbox(from.clone())));
+
+        self.smtp_reply_to
+            .as_ref()
+            .inspect(|&reply_to| config.smtp_options.reply_to = Some(Mailbox(reply_to.clone())));
+
+        self.smtp_server
+            .as_ref()
+            .inspect(|server| config.smtp_options.server.clone_from(server));
+
+        self.smtp_port
+            .inspect(|&port| config.smtp_options.port = port);
+
+        self.smtp_user
+            .as_ref()
+            .inspect(|user| config.smtp_options.user.clone_from(user));
+
+        self.smtp_password
+            .as_ref()
+            .inspect(|&password| config.smtp_options.password = SecUtf8::from(password.clone()));
+
+        self.smtp_encryption.as_ref().inspect(|&smtp_encryption| {
             config.smtp_options.smtp_encryption = smtp_encryption.clone();
-        }
-        if let Some(tls_required) = self.smtp_tls_required {
-            config.smtp_options.tls_required = Some(tls_required);
-        }
-        if let Some(enable_password_reset) = self.smtp_enable_password_reset {
-            config.smtp_options.enable_password_reset = enable_password_reset;
-        }
+        });
+
+        self.smtp_tls_required
+            .inspect(|&tls_required| config.smtp_options.tls_required = Some(tls_required));
+
+        self.smtp_enable_password_reset
+            .inspect(|&enable_password_reset| {
+                config.smtp_options.enable_password_reset = enable_password_reset;
+            });
+    }
+}
+
+impl ConfigOverrider for HealthcheckOpts {
+    fn override_config(&self, config: &mut Configuration) {
+        self.healthcheck_http_host
+            .as_ref()
+            .inspect(|host| config.healthcheck_options.http_host.clone_from(host));
+
+        self.healthcheck_ldap_host
+            .as_ref()
+            .inspect(|host| config.healthcheck_options.ldap_host.clone_from(host));
     }
 }
 
@@ -556,6 +592,45 @@ fn expected_keys(dict: &figment::value::Dict) -> HashSet<String> {
     keys
 }
 
+fn check_for_unexpected_env_variables<P: Provider>(env_variable_provider: P) {
+    use figment::Profile;
+    let expected_keys = expected_keys(
+        &Figment::from(Serialized::defaults(
+            ConfigurationBuilder::default().private_build().unwrap(),
+        ))
+        .data()
+        .unwrap()[&Profile::default()],
+    );
+    extract_keys(&env_variable_provider.data().unwrap()[&Profile::default()])
+        .iter()
+        .filter(|k| !expected_keys.contains(k.as_str()))
+        .for_each(|k| {
+            eprintln!("WARNING: Unknown environment variable: {k}");
+        });
+}
+
+fn generate_jwt_sample_error() -> String {
+    use rand::{Rng, seq::SliceRandom};
+    struct Symbols;
+
+    impl rand::distributions::Distribution<char> for Symbols {
+        fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> char {
+            *b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+,-./:;<=>?_~!@#$%^&*()[]{}:;".choose(rng).unwrap() as char
+        }
+    }
+    format!(
+        "The JWT secret must be initialized to a random string, preferably at least 32 characters long. \
+            Either set the `jwt_secret` config value or the `LLDAP_JWT_SECRET` environment variable. \
+            You can generate the value by running\n\
+            LC_ALL=C tr -dc 'A-Za-z0-9!#%&'\\''()*+,-./:;<=>?@[\\]^_{{|}}~' </dev/urandom | head -c 32; echo ''\n\
+            or you can use this random value: {}",
+        rand::thread_rng()
+            .sample_iter(&Symbols)
+            .take(32)
+            .collect::<String>()
+    )
+}
+
 pub fn init<C>(overrides: C) -> Result<Configuration>
 where
     C: TopLevelCommandOpts + ConfigOverrider,
@@ -581,22 +656,7 @@ where
     if config.verbose {
         println!("Configuration: {:#?}", &config);
     }
-    {
-        use figment::{Profile, Provider};
-        let expected_keys = expected_keys(
-            &Figment::from(Serialized::defaults(
-                ConfigurationBuilder::default().private_build().unwrap(),
-            ))
-            .data()
-            .unwrap()[&Profile::default()],
-        );
-        extract_keys(&env_variable_provider().data().unwrap()[&Profile::default()])
-            .iter()
-            .filter(|k| !expected_keys.contains(k.as_str()))
-            .for_each(|k| {
-                eprintln!("WARNING: Unknown environment variable: LLDAP_{k}");
-            });
-    }
+    check_for_unexpected_env_variables(env_variable_provider());
     config.server_setup = Some(get_server_setup(
         &config.key_file,
         config
@@ -606,27 +666,10 @@ where
             .unwrap_or_default(),
         figment_config,
     )?);
-    if config.jwt_secret.is_none() {
-        use rand::{Rng, seq::SliceRandom};
-        struct Symbols;
-
-        impl rand::prelude::Distribution<char> for Symbols {
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> char {
-                *b"01234567890ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+,-./:;<=>?_~!@#$%^&*()[]{}:;".choose(rng).unwrap() as char
-            }
-        }
-        bail!(
-            "The JWT secret must be initialized to a random string, preferably at least 32 characters long. \
-            Either set the `jwt_secret` config value or the `LLDAP_JWT_SECRET` environment variable. \
-            You can generate the value by running\n\
-            LC_ALL=C tr -dc 'A-Za-z0-9!#%&'\\''()*+,-./:;<=>?@[\\]^_{{|}}~' </dev/urandom | head -c 32; echo ''\n\
-            or you can use this random value: {}",
-            rand::thread_rng()
-                .sample_iter(&Symbols)
-                .take(32)
-                .collect::<String>()
-        );
-    }
+    config
+        .jwt_secret
+        .as_ref()
+        .ok_or_else(|| anyhow!("{}", generate_jwt_sample_error()))?;
     if config.smtp_options.tls_required.is_some() {
         println!(
             "DEPRECATED: smtp_options.tls_required field is deprecated, it never did anything. You can replace it with smtp_options.smtp_encryption."
