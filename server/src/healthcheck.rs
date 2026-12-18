@@ -187,9 +187,36 @@ pub async fn check_ldaps(host: &str, ldaps_options: &LdapsOptions) -> Result<()>
 
 #[instrument(level = "info", err)]
 pub async fn check_api(host: &str, port: u16) -> Result<()> {
-    reqwest::get(format!("http://{host}:{port}/health"))
+    reqwest::get(format!("http://{host}:{port}/lldap/health"))
         .await?
         .error_for_status()?;
     info!("Success");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{App, HttpResponse, HttpServer, web};
+
+    #[actix_web::test]
+    async fn check_api_uses_lldap_health_route() {
+        // Unknown paths return 404 here, so only the real health route can pass.
+        let server = HttpServer::new(|| {
+            App::new().route(
+                "/lldap/health",
+                web::get().to(async || HttpResponse::Ok().finish()),
+            )
+        })
+        .bind(("127.0.0.1", 0))
+        .unwrap();
+        let port = server.addrs()[0].port();
+        let handle = server.run();
+        let server_handle = handle.handle();
+        actix_web::rt::spawn(handle);
+
+        let result = check_api("127.0.0.1", port).await;
+        server_handle.stop(false).await;
+        result.unwrap();
+    }
 }

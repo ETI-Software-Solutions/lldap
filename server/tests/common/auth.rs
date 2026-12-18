@@ -6,7 +6,7 @@ pub fn get_token(client: &Client) -> String {
     let password = env::admin_password();
     let base_url = env::http_url();
     let response = client
-        .post(format!("{base_url}/auth/simple/login"))
+        .post(format!("{base_url}/lldap/auth/simple/login"))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(
             serde_json::to_string(&lldap_auth::login::ClientSimpleLoginRequest {

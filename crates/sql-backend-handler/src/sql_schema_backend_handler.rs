@@ -29,28 +29,76 @@ impl ReadSchemaBackendHandler for SqlBackendHandler {
 #[async_trait]
 impl SchemaBackendHandler for SqlBackendHandler {
     async fn add_user_attribute(&self, request: CreateAttributeRequest) -> Result<()> {
-        let new_attribute = model::user_attribute_schema::ActiveModel {
-            attribute_name: Set(request.name),
-            attribute_type: Set(request.attribute_type),
-            is_list: Set(request.is_list),
-            is_user_visible: Set(request.is_visible),
-            is_user_editable: Set(request.is_editable),
-            is_hardcoded: Set(false),
-        };
-        new_attribute.insert(&self.sql_pool).await?;
+        self.sql_pool
+            .transaction::<_, (), DomainError>(|transaction| {
+                Box::pin(async move {
+                    // Check for conflicting group attribute with the same name but different type.
+                    // Done inside the transaction to prevent TOCTOU races.
+                    let schema = Self::get_schema_with_transaction(transaction).await?;
+                    if let Some(group_attr) = schema
+                        .group_attributes
+                        .attributes
+                        .iter()
+                        .find(|a| a.name == request.name)
+                        && group_attr.attribute_type != request.attribute_type
+                    {
+                        return Err(DomainError::InternalError(format!(
+                            "A group attribute '{}' already exists with type {:?}, \
+                                 cannot create a user attribute with type {:?}. \
+                                 LDAP requires each attribute name to have a single type.",
+                            request.name, group_attr.attribute_type, request.attribute_type
+                        )));
+                    }
+                    let new_attribute = model::user_attribute_schema::ActiveModel {
+                        attribute_name: Set(request.name),
+                        attribute_type: Set(request.attribute_type),
+                        is_list: Set(request.is_list),
+                        is_user_visible: Set(request.is_visible),
+                        is_user_editable: Set(request.is_editable),
+                        is_hardcoded: Set(false),
+                    };
+                    new_attribute.insert(transaction).await?;
+                    Ok(())
+                })
+            })
+            .await?;
         Ok(())
     }
 
     async fn add_group_attribute(&self, request: CreateAttributeRequest) -> Result<()> {
-        let new_attribute = model::group_attribute_schema::ActiveModel {
-            attribute_name: Set(request.name),
-            attribute_type: Set(request.attribute_type),
-            is_list: Set(request.is_list),
-            is_group_visible: Set(request.is_visible),
-            is_group_editable: Set(request.is_editable),
-            is_hardcoded: Set(false),
-        };
-        new_attribute.insert(&self.sql_pool).await?;
+        self.sql_pool
+            .transaction::<_, (), DomainError>(|transaction| {
+                Box::pin(async move {
+                    // Check for conflicting user attribute with the same name but different type.
+                    // Done inside the transaction to prevent TOCTOU races.
+                    let schema = Self::get_schema_with_transaction(transaction).await?;
+                    if let Some(user_attr) = schema
+                        .user_attributes
+                        .attributes
+                        .iter()
+                        .find(|a| a.name == request.name)
+                        && user_attr.attribute_type != request.attribute_type
+                    {
+                        return Err(DomainError::InternalError(format!(
+                            "A user attribute '{}' already exists with type {:?}, \
+                                 cannot create a group attribute with type {:?}. \
+                                 LDAP requires each attribute name to have a single type.",
+                            request.name, user_attr.attribute_type, request.attribute_type
+                        )));
+                    }
+                    let new_attribute = model::group_attribute_schema::ActiveModel {
+                        attribute_name: Set(request.name),
+                        attribute_type: Set(request.attribute_type),
+                        is_list: Set(request.is_list),
+                        is_group_visible: Set(request.is_visible),
+                        is_group_editable: Set(request.is_editable),
+                        is_hardcoded: Set(false),
+                    };
+                    new_attribute.insert(transaction).await?;
+                    Ok(())
+                })
+            })
+            .await?;
         Ok(())
     }
 
@@ -413,5 +461,126 @@ mod tests {
                 .extra_user_object_classes
                 .is_empty()
         );
+    }
+
+    fn attribute_request(name: &str, attribute_type: AttributeType) -> CreateAttributeRequest {
+        CreateAttributeRequest {
+            name: name.into(),
+            attribute_type,
+            is_list: false,
+            is_visible: true,
+            is_editable: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_group_attribute_conflicting_with_user_attribute_type() {
+        let fixture = TestFixture::new().await;
+        fixture
+            .handler
+            .add_user_attribute(attribute_request("shared_attr", AttributeType::String))
+            .await
+            .unwrap();
+        let error = fixture
+            .handler
+            .add_group_attribute(attribute_request("shared_attr", AttributeType::Integer))
+            .await
+            .expect_err("Should not be able to add a group attribute with a conflicting type");
+        assert!(
+            error.to_string().contains("already exists"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !fixture
+                .handler
+                .get_schema()
+                .await
+                .unwrap()
+                .group_attributes
+                .attributes
+                .iter()
+                .any(|a| a.name == "shared_attr".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_user_attribute_conflicting_with_group_attribute_type() {
+        let fixture = TestFixture::new().await;
+        fixture
+            .handler
+            .add_group_attribute(attribute_request("shared_attr", AttributeType::String))
+            .await
+            .unwrap();
+        let error = fixture
+            .handler
+            .add_user_attribute(attribute_request("shared_attr", AttributeType::Integer))
+            .await
+            .expect_err("Should not be able to add a user attribute with a conflicting type");
+        assert!(
+            error.to_string().contains("already exists"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !fixture
+                .handler
+                .get_schema()
+                .await
+                .unwrap()
+                .user_attributes
+                .attributes
+                .iter()
+                .any(|a| a.name == "shared_attr".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_attribute_type_conflict_is_case_insensitive() {
+        let fixture = TestFixture::new().await;
+        fixture
+            .handler
+            .add_user_attribute(attribute_request("Shared_Attr", AttributeType::String))
+            .await
+            .unwrap();
+        fixture
+            .handler
+            .add_group_attribute(attribute_request("sHARED_aTTR", AttributeType::Integer))
+            .await
+            .expect_err("Attribute names should be compared case-insensitively");
+        fixture
+            .handler
+            .add_group_attribute(attribute_request("sHARED_aTTR", AttributeType::String))
+            .await
+            .unwrap();
+        fixture
+            .handler
+            .add_user_attribute(attribute_request("other_attr", AttributeType::DateTime))
+            .await
+            .unwrap();
+        fixture
+            .handler
+            .add_group_attribute(attribute_request("OTHER_ATTR", AttributeType::Integer))
+            .await
+            .expect_err("Attribute names should be compared case-insensitively");
+    }
+
+    #[tokio::test]
+    async fn test_same_attribute_type_allowed_for_users_and_groups() {
+        let fixture = TestFixture::new().await;
+        fixture
+            .handler
+            .add_user_attribute(attribute_request("shared_attr", AttributeType::String))
+            .await
+            .unwrap();
+        fixture
+            .handler
+            .add_group_attribute(attribute_request("shared_attr", AttributeType::String))
+            .await
+            .unwrap();
+        let schema = fixture.handler.get_schema().await.unwrap();
+        for attributes in [&schema.user_attributes, &schema.group_attributes] {
+            assert!(attributes.attributes.iter().any(|a| {
+                a.name == "shared_attr".into() && a.attribute_type == AttributeType::String
+            }));
+        }
     }
 }

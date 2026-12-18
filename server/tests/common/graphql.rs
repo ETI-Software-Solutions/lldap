@@ -104,7 +104,7 @@ where
             )
         })
     };
-    let url = env::http_url() + "/api/graphql";
+    let url = env::http_url() + "/lldap/api/graphql";
     let auth_header = format!("Bearer {token}");
     client
         .post(url)
